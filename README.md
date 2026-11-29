@@ -322,9 +322,17 @@ of why a stock hit limit-up.
   人事異動_其他, not 人事異動_高層). 股價異常公告 (a stock reaching the
   注意交易資訊 criteria) is typed separately because it follows price action
   rather than explaining it. 交易方式或停止買賣 (變更交易方法, 全額交割,
-  停止買賣) is a regulatory status, typed separately and, unlike 股價異常公告,
+  停止買賣, 暫停交易, 股票可能被終止上市的風險提示) is a regulatory status, typed separately and, unlike 股價異常公告,
   kept as a candidate. 銀行授信, 訴訟與法律 and 新藥研發進展 are separate types
-  too, matched only on specific wording (a bare 法院 or 臨床 is not enough);
+  too, matched only on specific wording (a bare 法院 or 臨床 is not enough;
+  訴訟與法律 covers 假扣押, 損害賠償訴訟, 調解結果 and 受主管機關裁罰);
+  財務警示 is matched in two layers: an explicit signal (累積虧損 reaching a
+  stated share of capital, a creditor-bank 債務協商案, a single trade
+  reaching its N% 損失上限) is typed before 財報, so a report that carries one
+  is not hidden as 財報, while softer disclosures (a 自結報表 listing 負債比率
+  and 流動比率, a weekly list of 到期票據) are checked after it; a bare
+  累積虧損, 流動比率 or 損失上限, or a policy title such as 累積虧損改善計畫,
+  stays 其他;
   a transfer of 授信資產 is 資產交易, and 理財產品 counts as 資產交易 only
   with an action word (取得, 處分, 贖回). A title that starts with 補充 or
   更正 (or carries one in parentheses, or follows 代子公司…公告) is typed
@@ -332,7 +340,10 @@ of why a stock hit limit-up.
   announcement and is not a new event of that type; 補充承諾, 補充資本 and
   補充營運資金 are not corrections. Titles are HTML-unescaped and
   NFKC-normalized before matching (the source sometimes sends
-  `&#12070;` for 子)
+  `&#12070;` for 子). The rules were written and adjusted against titles
+  seen from 2026-11-16 to 11-27, so those weeks are no longer out-of-sample;
+  the share of 其他 on them says nothing about accuracy on new titles, which
+  needs a fresh week and manual labels
 - `app.news.preprocess`: `published_at` window filter, exact de-duplication,
   `collapse_repeats`, title normalization, and similarity clustering into
   **candidate** groups. `collapse_repeats` merges a notice the source
@@ -1324,7 +1335,9 @@ pytest -v
 - News-module tests (`test_announcement_mapper.py`,
   `test_announcement_client.py`, `test_news_models.py`,
   `test_news_preprocess.py`, `test_news_repository.py`,
-  `test_news_classify.py`, `test_news_spike.py`) covering ROC date/time parsing (an empty time is
+  `test_news_classify.py`, `test_news_spike.py`, `test_news_select.py`,
+  `test_news_service.py`, `test_news_runs.py`, `test_news_loader.py`,
+  `test_news_collect.py`, `test_news_validate.py`) covering ROC date/time parsing (an empty time is
   `None`, never midnight), header cleanup (stray spaces and BOM),
   loud failure on a missing required column vs. counted per-row drops,
   the 13:30 盤後 boundary, rejection of naive datetimes and empty URLs,
@@ -1550,6 +1563,10 @@ app/news/              News-event domain (pure logic, no I/O)
   classify.py              Rule-based event typing of announcement
                            titles (財報, 股利, 人事異動, ...) and the
                            "filed on behalf of a subsidiary" flag
+  select.py                One representative notice per stock: importance
+                           tier, per-type priority, newest first publication
+  service.py               select_news: 3-day window widened to 5, 17:00
+                           cutoff, HAS_EVENT / NO_SUITABLE_EVENT
   runs.py                  CollectionRun: one record per source per
                            collection run
   loader.py                Storage-backed snapshot: checks collection runs,
@@ -1598,6 +1615,8 @@ app/jobs/              Scheduled job entry points
                               against live data (no DB, no LINE)
   news_collect.py             Idempotent daily store of TWSE/TPEx
                               announcements into raw_articles
+  news_validate.py            Read-only check of stored announcements:
+                              classification, picks, review samples
 ```
 
 ---
