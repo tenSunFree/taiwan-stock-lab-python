@@ -622,6 +622,12 @@ def test_v62_observed_title_regressions(title, expected):
         ("公告本公司取得股票上櫃買賣同意函", T.OTHER),
         ("公告本公司取得廠務設施之工程承攬契約", T.CONTRACT),
         ("更正公告本公司股票可能被終止上市風險提示", T.SUPPLEMENT),
+        (
+            "公告本公司第三季財務報告顯示累積虧損達實收資本額百分之五十",
+            T.FINANCIAL_WARNING,
+        ),
+        ("公告本公司取得普通股股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司取得台灣積體電路製造(股)公司普通股股票", T.ASSET_TRANSACTION),
     ],
 )
 def test_v62_synthetic_boundary_regressions(title, expected):
