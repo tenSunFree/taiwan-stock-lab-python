@@ -480,3 +480,156 @@ def test_subsidiary_entity_decoding_and_announcing_typo():
 )
 def test_additional_boundary_regressions(title, expected):
     assert classify_title(title) is expected
+
+
+# From the 2026-11-23..11-27 run, which the rules had not been written against
+# (real titles that were 其他 but would be shown: assets, distress, incidents).
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("說明2026年11月14日媒體報導", T.INCIDENT_OR_CLARIFICATION),
+        (
+            "公告本公司及子公司英屬維京群島商永冠能源材料股份有限公司台灣分公司與全數債權銀行之債務協商案，業獲全體債權銀行同意通過",
+            T.FINANCIAL_WARNING,
+        ),
+        ("公告本公司本週到期票據、應償還借款及利息等相關資訊", T.FINANCIAL_WARNING),
+        (
+            "公告本公司115年10月份自結報表之負債比率、流動比率、速動比率、現金餘額及銀行融資情形",
+            T.FINANCIAL_WARNING,
+        ),
+        (
+            "公告本公司從事衍生性金融商品交易單筆達交易合約10%損失上限",
+            T.FINANCIAL_WARNING,
+        ),
+        (
+            "本公司取得台灣積體電路製造(股)公司普通股股票達實收資本額百分之二十",
+            T.ASSET_TRANSACTION,
+        ),
+        (
+            "本公司處分台灣積體電路製造(股)公司普通股股票達實收資本額百分之二十",
+            T.ASSET_TRANSACTION,
+        ),
+        (
+            "公告一年內累積取得(00981A)主動統一股票達新台幣三億元以上。",
+            T.ASSET_TRANSACTION,
+        ),
+        ("本公司代子公司新源投資股份有限公司公告取得普通股股票", T.ASSET_TRANSACTION),
+        ("代子公司高雄空廚公司公告租賃房屋及土地", T.ASSET_TRANSACTION),
+        ("公告本公司以租地委建方式興建廠房相關工程", T.ASSET_TRANSACTION),
+        (
+            "代子公司凱基證券公告取得凱基商業銀行股份有限公司一一五年度第一期無到期日非累積次順位金融債券",
+            T.ASSET_TRANSACTION,
+        ),
+        ("代本公司之子公司兆豐國際商業銀行公告出售聯貸案不良債權", T.ASSET_TRANSACTION),
+        ("公告本公司設置風險管理長", T.EXECUTIVE_CHANGE),
+        (
+            "代重要子公司寶綠特資源再生科技有限公司公告歐柏豪先生續任董事長",
+            T.EXECUTIVE_CHANGE,
+        ),
+        (
+            "代重要子公司寶綠特資源再生科技有限公司公告董事及監察人全面改選",
+            T.PERSONNEL_OTHER,
+        ),
+        ("代本公司之子公司兆豐期貨公告財務部代理主管真除案", T.PERSONNEL_OTHER),
+        (
+            "公告本公司董事會通過辦理子公司星星電力之釋股作業相關事宜",
+            T.ORGANISATION_AND_INVESTMENT,
+        ),
+        # must not over-reach
+        ("公告本公司流動比率計算方式", T.OTHER),
+        ("公告本公司衍生性商品交易損失上限管理政策", T.OTHER),
+        ("公告本公司第三季財務報告及流動比率說明", T.FINANCIAL_REPORT),
+        ("公告本公司取得股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司董事會決議通過資本支出預算案", T.OTHER),
+        ("公告本公司審計委員會委任會計師", T.OTHER),
+    ],
+)
+def test_second_out_of_sample_week_regressions(title, expected):
+    assert classify_title(title) is expected
+
+
+# Previously observed real titles, not a fresh out-of-sample set.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        (
+            "本公司對中聯油脂股份有限公司(下稱中聯公司)執行假扣押之說明",
+            T.LEGAL_DISPUTE,
+        ),
+        (
+            "代子公司RADIANT OPTO-ELECTRONICS (SINGAPORE) PTE. LTD.公告取得及處分基金一年內累積金額達三億元以上",
+            T.ASSET_TRANSACTION,
+        ),
+        ("公告本公司受經濟部國際貿易署裁罰事宜", T.LEGAL_DISPUTE),
+        (
+            "永豐金控代子公司京城銀行公告董事會決議出售臺灣證券交易所股份有限公司普通股",
+            T.ASSET_TRANSACTION,
+        ),
+        (
+            "代子公司廈門燦坤實業股份有限公司公告股票可能被終止上市風險提示",
+            T.TRADING_RESTRICTION,
+        ),
+        (
+            "公告本公司訴訟事項(臺中市水銀路燈落日計畫汰換工程案)調解結果",
+            T.LEGAL_DISPUTE,
+        ),
+        (
+            "代重要子公司鼎越開發股份有限公司公告董事會相關損害賠償訴訟事宜決議。",
+            T.LEGAL_DISPUTE,
+        ),
+        (
+            "本公司因有重大訊息待公布，經櫃買中心同意自115年11月30日起暫停交易",
+            T.TRADING_RESTRICTION,
+        ),
+        ("公告本公司出售華固時代置地全部房屋及車位", T.ASSET_TRANSACTION),
+        ("公告本公司代理總經理兼任公司治理主管離職。", T.EXECUTIVE_CHANGE),
+        (
+            "代子公司MEMC Electronic Materials S.p.A.公告董事會決議取得廠務設施",
+            T.ASSET_TRANSACTION,
+        ),
+    ],
+)
+def test_v62_observed_title_regressions(title, expected):
+    assert classify_title(title) is expected
+
+
+# Synthetic boundaries are engineering tests, not production accuracy evidence.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        (
+            "公告本公司第三季財務報告顯示累積虧損達實收資本額二分之一",
+            T.FINANCIAL_WARNING,
+        ),
+        (
+            "公告本公司第三季財務報告及單筆達交易合約10%損失上限",
+            T.FINANCIAL_WARNING,
+        ),
+        (
+            "公告本公司第三季財務報告及與債權銀行之債務協商案",
+            T.FINANCIAL_WARNING,
+        ),
+        ("公告本公司第三季財務報告及流動比率說明", T.FINANCIAL_REPORT),
+        ("公告本公司負債比率及流動比率計算方式", T.OTHER),
+        ("公告本公司董事會通過到期票據管理政策", T.OTHER),
+        ("公告本公司衍生性商品交易達成損失上限管理政策", T.OTHER),
+        ("公告本公司累積虧損改善計畫", T.OTHER),
+        ("公告本公司暫停產品交易", T.OTHER),
+        ("公告本公司終止上市申請之評估", T.OTHER),
+        ("公告本公司主管機關裁罰管理政策", T.OTHER),
+        ("公告本公司假扣押法律程序教育訓練", T.OTHER),
+        ("公告本公司基金管理政策", T.OTHER),
+        ("公告本公司取得股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司取得廠務設施之工程承攬契約", T.CONTRACT),
+        ("更正公告本公司股票可能被終止上市風險提示", T.SUPPLEMENT),
+        (
+            "公告本公司第三季財務報告顯示累積虧損達實收資本額百分之五十",
+            T.FINANCIAL_WARNING,
+        ),
+        ("公告本公司取得普通股股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司取得甲公司普通股，並取得主管機關同意函", T.ASSET_TRANSACTION),
+        ("公告本公司取得台灣積體電路製造(股)公司普通股股票", T.ASSET_TRANSACTION),
+    ],
+)
+def test_v62_synthetic_boundary_regressions(title, expected):
+    assert classify_title(title) is expected
