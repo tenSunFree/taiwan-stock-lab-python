@@ -627,6 +627,7 @@ def test_v62_observed_title_regressions(title, expected):
             T.FINANCIAL_WARNING,
         ),
         ("公告本公司取得普通股股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司取得甲公司普通股，並取得主管機關同意函", T.ASSET_TRANSACTION),
         ("公告本公司取得台灣積體電路製造(股)公司普通股股票", T.ASSET_TRANSACTION),
     ],
 )
