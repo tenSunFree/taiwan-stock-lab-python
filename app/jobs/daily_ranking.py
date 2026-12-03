@@ -202,10 +202,12 @@ import truststore
 truststore.inject_into_ssl()
 
 import datetime as dt
+import functools
 import logging
 import os
 import sys
 from decimal import Decimal
+from typing import TYPE_CHECKING, Callable, Sequence
 
 from app.domain.candidate_builder import Candidate, CandidateBuilder
 from app.domain.chart_data import build_stock_chart_data, today_point_from_daily_price
@@ -296,6 +298,9 @@ from app.storage.chart_image_uploader import (
 )
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
+
+if TYPE_CHECKING:
+    from app.news.service import NewsSnapshot
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("daily_ranking")
@@ -1461,6 +1466,52 @@ def _validate_shared_repository(
             )
 
 
+def _default_news_snapshot_loader(
+    stock_ids: Sequence[str],
+    report_date: dt.date,
+    *,
+    database_url: str,
+    is_trading_day: Callable[[dt.date], bool],
+) -> NewsSnapshot | None:
+    # Import inside the guarded call: an optional news-module import error
+    # must not prevent the quantitative job from starting.
+    from app.news.runtime import load_news_snapshot_non_fatal
+
+    return load_news_snapshot_non_fatal(
+        stock_ids,
+        report_date,
+        database_url=database_url,
+        is_trading_day=is_trading_day,
+    )
+
+
+# (stock_ids, report_date) -> snapshot, or None when it cannot be built.
+NewsSnapshotLoader = Callable[[Sequence[str], dt.date], "NewsSnapshot | None"]
+
+
+def _load_news_snapshot_safely(
+    loader: NewsSnapshotLoader, stock_ids: list[str], report_date: dt.date
+) -> NewsSnapshot | None:
+    """Call the loader; whatever it does, the ranking job carries on.
+
+    The default loader already catches everything.  This second layer exists
+    because an injected loader (or a future one) may not, and because the
+    cost of being wrong is a missing quantitative report.
+    """
+    if not stock_ids:
+        return None
+    try:
+        return loader(stock_ids, report_date)
+    except Exception as exc:  # noqa: BLE001 - news is optional
+        logger.error(
+            "news_snapshot_failed report_date=%s stocks=%d error_type=%s (loader raised)",
+            report_date,
+            len(stock_ids),
+            type(exc).__name__,
+        )
+        return None
+
+
 def build_outbound_messages(
     *,
     report_stocks: list,
@@ -1527,6 +1578,7 @@ def run(
     delivery_repository: DeliveryRepository | None = None,
     line_client: LineMessagingClient | None = None,
     chart_uploader: ChartImageUploader | None = None,
+    news_snapshot_loader: NewsSnapshotLoader | None = None,
 ) -> int:
     if (
         twse_client is not None
@@ -1554,6 +1606,15 @@ def run(
 
     target_date = resolve_target_date()
     calendar = TradingCalendar()  # production should use the DB-backed trading_calendar
+
+    if news_snapshot_loader is None:
+        # Read at call time so a test (or a workflow) can change the
+        # environment; DATABASE_URL may be empty, which skips the step.
+        news_snapshot_loader = functools.partial(
+            _default_news_snapshot_loader,
+            database_url=os.environ.get("DATABASE_URL", "").strip(),
+            is_trading_day=calendar.is_trading_day,
+        )
 
     if not calendar.is_trading_day(target_date):
         logger.info("SKIPPED_NON_TRADING_DAY: %s", target_date)
@@ -1649,6 +1710,7 @@ def run(
             delivery_repository=delivery_repository,
             line_client=line_client,
             chart_uploader=chart_uploader,
+            news_snapshot_loader=news_snapshot_loader,
             target_date=target_date,
             ingestion_run_id=ingestion_run_id,
         )
@@ -1670,6 +1732,7 @@ def _run_pipeline(
     delivery_repository: DeliveryRepository | None,
     line_client: LineMessagingClient | None,
     chart_uploader: ChartImageUploader | None,
+    news_snapshot_loader: NewsSnapshotLoader,
     target_date: dt.date,
     ingestion_run_id: str,
 ) -> int:
@@ -2219,6 +2282,20 @@ def _run_pipeline(
         minimum_data_completeness * 100,
     )
     log_top_ranked(top_ranked, stock_master)
+
+    # --- Step 6.5: recent-focus news snapshot (LOG ONLY in this stage) ---
+    # Looks up official announcements for the stocks that will be reported.
+    # Everything about it is isolated from the quantitative report: it runs
+    # after ranking is final, uses its own database engine, never raises
+    # (any failure is logged and becomes None), and its result is not passed
+    # to scoring, ranking, rendering, the delivery fingerprint or the message
+    # version. Later stages will keep and use the snapshot; until then the
+    # `news_snapshot` / `news_pick` log lines are the only output.
+    _load_news_snapshot_safely(
+        news_snapshot_loader,
+        [stock.stock_id for stock in top_ranked],
+        target_date,
+    )
 
     # --- Step 7: report rendering (shared by dry-run preview and live delivery) ---
     report_dry_run = env_flag("REPORT_DRY_RUN")
