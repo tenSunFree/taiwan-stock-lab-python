@@ -62,7 +62,8 @@ def _normalize_title(title: str) -> str:
     """
     if not isinstance(title, str):
         raise TypeError("title must be str")
-    return unicodedata.normalize("NFKC", html.unescape(title)).strip()
+    normalized = unicodedata.normalize("NFKC", html.unescape(title))
+    return re.sub(r"\s+", " ", normalized).strip()
 
 
 # Each rule has one or more requirements; ALL patterns must match.
@@ -75,8 +76,15 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
             _p(
                 r"澄清|資安事件|資通安全事件|資訊安全事件|資料外洩|個資外洩|火災|爆炸|重大事故"
                 r"|駭客|網路攻擊|勒索軟體|冒用名義"
+                r"|(?:資訊系統|電腦系統|網路|伺服器).{0,24}遭受?.{0,6}攻擊"
+                r"|(?:個資|資料|資訊系統|帳號).{0,24}未(?:經)?授權存取"
+                r"|(?:Apple|Google|應用程式商店|App Store|Google Play|平台).{0,80}"
+                r"(?:恢復|停用|終止|停止|撤銷).{0,24}開發者帳號"
+                r"|(?:產線|生產線|廠區|工廠).{0,12}(?:停工|停產)"
+                r"|(?:主要)?(?:供應商|客戶).{0,8}(?:停止|終止).{0,6}(?:業務)?(?:往來|交易)"
                 # '說明…媒體報導' is a clarification of a press report.
                 r"|說明.{0,20}媒體報導"
+                r"|說明.{0,60}(?:工商時報|經濟日報|媒體).{0,40}報導"
             ),
         ),
     ),
@@ -84,7 +92,12 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
     # Abnormal price/volume announcements remain excluded from recent focus.
     (
         EventType.MARKET_ATTENTION,
-        (_p(r"注意交易資訊|注意股票|異常交易|交易異常|股價異常|成交量異常"),),
+        (
+            _p(
+                r"注意交易資訊|注意股票|異常交易|交易異常|股價異常|成交量異常"
+                r"|股量異常|股價變動幅度較大"
+            ),
+        ),
     ),
     # A supplement or correction refers to an EARLIER announcement, so it is
     # not a new event of the underlying type (e.g. a correction of last
@@ -111,6 +124,9 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|(?:證交所|櫃買中心).{0,20}(?:停止買賣|暫停買賣|暫停交易)"
                 r"|(?:股票|有價證券).{0,12}(?:停止買賣|暫停買賣)"
                 r"|股票.{0,12}(?:可能被|將被|遭|即將)終止上市"
+                # '股票' is required: a bond's 終止上櫃買賣 is not this.
+                r"|股票.{0,6}終止(?:上市|上櫃)"
+                r"|(?:證交所|證券交易所|櫃買中心|股票|有價證券).{0,40}恢復(?:交易|買賣)"
             ),
         ),
     ),
@@ -122,7 +138,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
             _p(
                 r"累積虧損達(?:實收資本額|資本額)(?:[一二三四五六七八九十]+分之[一二三四五六七八九十]+|半數|[0-9]+(?:\.[0-9]+)?%|百分之[一二三四五六七八九十百]+)"
                 r"|(?:債權銀行|債權人).{0,24}債務協商案"
-                r"|單筆達.{0,24}(?:[0-9]+(?:\.[0-9]+)?%|百分之[一二三四五六七八九十]+)損失上限"
+                r"|達(?!成).{0,40}損失上限(?!\s*(?:管理|政策|規範|辦法|計算))"
             ),
         ),
     ),
@@ -158,6 +174,9 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|訴訟.{0,40}(?:和解|判決|起訴|調解結果)|和解協議"
                 r"|損害賠償訴訟|執行假扣押"
                 r"|(?:受|遭).{1,24}(?:部|署|局|主管機關|委員會).{0,12}裁罰"
+                r"|法院.{0,40}(?:判決|裁定)(?!\s*(?:管理|政策|教育訓練|程序說明))"
+                r"|遭受?行政(?:裁罰|處分)|(?:受|遭|違反.{0,40})行政裁罰"
+                r"|(?:裁處|核處|處以).{0,12}罰鍰"
             ),
         ),
     ),
@@ -201,7 +220,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
         EventType.DIVIDEND,
         (
             _p(
-                r"股利|盈餘(?:分派|分配|不分派|不分配)|(?:分派|分配).{0,40}盈餘|除息|除權息|現金股息"
+                r"股利|配息率|盈餘(?:分派|分配|不分派|不分配)|(?:分派|分配).{0,40}盈餘|除息|除權息|除權基準日|現金股息"
             ),
         ),
     ),
@@ -216,7 +235,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|(?:對|向).{0,24}(?:子公司|孫公司).{0,32}(?:增資|注資)"
                 r"|投資設立|參與設立|合資公司|(?:設立|新設|成立).{0,20}(?:子公司|孫公司|分公司)"
                 r"|合併(?:案|基準日|契約|完成)|簡易合併|吸收合併|併購"
-                r"|股份轉換|股權投資|股權收購|轉投資|解散|清算|公開收購|釋股"
+                r"|股份轉換|股權投資|股權收購|收購.{0,60}股權|轉投資|解散|清算|公開收購|釋股"
                 r"|(?:增加|追加)投資"
             ),
         ),
@@ -255,7 +274,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|財務長|營運長|技術長|研發長|資訊長|永續長|資訊安全長|風險管理長"
             ),
             _p(
-                r"異動|委任|任命|解任|辭任|辭職|辭世|新任|選任|續任|推選|卸任|退休|追認|改派|設置|離職"
+                r"異動|委任|任命|解任|辭任|辭職|辭世|新任|選任|續任|推選|卸任|退休|追認|改派|設置|離職|職務調整|選舉|代理.{0,8}職務"
             ),
         ),
     ),
@@ -291,12 +310,19 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|投資.{0,6}論壇|法人說明會|法說會|corporate day)"
                 r"|受.{1,20}邀請(?:參加|參與).{0,110}(?:投資人(?:說明會|會議|論壇|活動)"
                 r"|法人說明會|法說會|corporate day)"
-                r"|(?:參加|參與).{0,100}(?:法人說明會|法說會|投資人說明會|投資.{0,6}論壇)"
+                r"|(?:參加|參與).{0,100}(?:法人說明會|法說會|投資人說明會|投資.{0,6}論壇|法人座談會)"
                 r"|(?:參加|參與).{0,60}(?:corporate day|投資人會議)"
+                # Brokers' forums, seminars, corporate days and conferences.
+                r"|(?=.{0,160}(?:證券|證交所|投資人|法人|企業日|investment|corporate day|"
+                r"CGSI|CGS International|J\.?\s*P\.?\s*Morgan|Nomura|Goldman Sachs|"
+                r"Bank of America|BofA|Macquarie|Securit(?:ies|es|is)|Morgan Stanley|Jefferies|UBS|Citi|Daiwa|Mizuho|"
+                r"Goldman|HSBC|Barclays|BNP|Credit Suisse|Deutsche|Bernstein|Nomura|CLSA|KGI|"
+                r"摩根|美銀|花旗|瑞銀|高盛|野村|大和|麥格理|凱基|券商|投顧))"
+                r"(?:受邀|受.{1,20}邀請)(?:參加|參與).{0,140}(?:論壇|座談會|企業日|conference|forum|roadshow|tour|線上會議|法人說明|法說訊息)"
             ),
         ),
     ),
-    (EventType.BRIEFING, (_p(r"法人說明會|法說會|記者會"),)),
+    (EventType.BRIEFING, (_p(r"法人說明會|法說會|記者會|法人座談會"),)),
     (EventType.SHAREHOLDER_MEETING, (_p(r"股東常會|股東臨時會|股東會"),)),
     # A construction contract (承攬契約) is a contract even when the title also
     # says 取得 or 工程; the 說明 of these notices carries 契約種類:工程承攬契約.
@@ -309,16 +335,19 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"(?:取得|處分|出售)(?!.*買賣同意函).{0,80}(?:普通股|特別股)|"
                 r"(?:取得及處分|取得|處分)基金.{0,24}累積金額達|"
                 r"出售.{0,60}房屋及車位|"
+                r"(?:取得|處分|出售).{0,50}(?:車位|貨櫃|結構性存款商品)|"
                 r"取得.{0,40}廠務設施|"
                 r"(?:取得|處分).{0,40}股票達|"
                 r"(?:取得|處分).{0,60}金融債券|"
                 r"(?:出售|處分|轉讓).{0,20}不良債權|"
                 r"(?:租地|自地)委建|"
+                r"委建.{0,40}(?:廠房|興建工程)|"
                 r"(?:取得|處分).{0,80}(?:資產|不動產|有價證券|設備|股權"
                 r"|土地|工程|廠房|房屋|股份(?!有限公司))|"
                 r"投資.{0,30}有價證券|"
                 r"(?:不動產|使用權資產|有價證券|機器設備).{0,40}(?:取得|處分|交易)|"
                 r"(?:租賃|租約).{0,30}(?:資產|不動產|房屋|土地|處分|終止)|"
+                r"終止.{0,20}(?:租賃|租約)|"
                 r"(?:取得|處分|購買|購入|申購|贖回).{0,40}(?:理財商品|理財產品)|"
                 r"(?:理財商品|理財產品).{0,20}(?:取得|處分|贖回)|"
                 r"(?:購買|購入|購置|訂購|承購).{0,40}"
@@ -326,7 +355,16 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
             ),
         ),
     ),
-    (EventType.CONTRACT, (_p(r"契約|承攬|合建案|重大合約|供貨協議|工程合約|得標"),)),
+    (
+        EventType.CONTRACT,
+        (
+            _p(r"契約|承攬|合建案|重大合約|供貨協議|工程合約|得標|最優申請人"),
+            _p(
+                r"^(?!.*(?:契約|合約)\s*(?:管理|審查|範本|格式|教育訓練|政策|辦法))"
+                r"(?!.*衍生性.*損失上限\s*(?:管理|政策|規範|辦法|計算))"
+            ),
+        ),
+    ),
     (
         EventType.BOARD_RESOLUTION_SUMMARY,
         (_p(r"重要決議|主要議案|董事會決議事項|重大決議事項|各項議案"),),
@@ -336,7 +374,10 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
 # May be preceded by the parent's name (玉山金控代子公司…) and may include
 # the optional '本公司之' or '重要'.  This flags who published it; it is not
 # a universal materiality penalty, because subsidiary events can be major.
-_SUBSIDIARY_NOTICE = _p(r"代(?:本公司(?:之)?)?(?:重要)?(?:公告)?(?:子|孫)公司")
+_SUBSIDIARY_NOTICE = _p(
+    r"代(?:本公司(?:之)?)?(?:重要)?(?:公告)?"
+    r"(?:(?:日本|美國|中國|香港|新加坡|海外|境外|國內|國外|台灣|臺灣))?(?:子|孫)公司"
+)
 
 
 def classify_title(title: str) -> EventType:

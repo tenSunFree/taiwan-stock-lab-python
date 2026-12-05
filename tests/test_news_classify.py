@@ -633,3 +633,184 @@ def test_v62_observed_title_regressions(title, expected):
 )
 def test_v62_synthetic_boundary_regressions(title, expected):
     assert classify_title(title) is expected
+
+
+# V6.5: cases taken from the 2026-11-30..12-04 out-of-sample week (titles are
+# real; the expected type is a human judgement), plus guarded negatives.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        # '個別契約' must not make a loss-cap notice a contract.
+        ("本公司從事衍生性商品交易達所訂個別契約損失上限", T.FINANCIAL_WARNING),
+        ("本公司從事衍生性商品交易達所訂全部契約損失上限", T.FINANCIAL_WARNING),
+        ("公告本公司衍生性商品交易達成損失上限管理政策", T.OTHER),
+        ("公告從事衍生性金融商品交易達公告標準", T.OTHER),
+        # Delisting and trading resumption are regulatory status.
+        ("公告臺灣證券交易所核准本公司股票終止上市", T.TRADING_RESTRICTION),
+        ("本公司經櫃買中心同意，自115年12月2日起恢復交易", T.TRADING_RESTRICTION),
+        (
+            "公告本公司國內第二次無擔保轉換公司債到期還本暨終止上櫃買賣事宜",
+            T.CAPITAL_AND_DEBT,
+        ),
+        # Incidents and operating disruptions.
+        ("有關集團部分資訊系統遭受攻擊之說明", T.INCIDENT_OR_CLARIFICATION),
+        ("本公司部分個資疑似遭未授權存取事件說明", T.INCIDENT_OR_CLARIFICATION),
+        (
+            "公告本公司董事會決議新竹廠部份產線停工併同人力精簡",
+            T.INCIDENT_OR_CLARIFICATION,
+        ),
+        ("公告本公司與主要供應商停止業務往來", T.INCIDENT_OR_CLARIFICATION),
+        ("公告本公司與供應商簽訂供貨協議", T.CONTRACT),
+        # Legal and regulatory penalties.
+        (
+            "公告智慧財產及商業法院民事裁定駁回義大利商Technoprobe S.p.A.對本公司所提定暫時狀態處分之聲請",
+            T.LEGAL_DISPUTE,
+        ),
+        ("桃園市政府勞動局裁處罰鍰新臺幣200萬元", T.LEGAL_DISPUTE),
+        ("公告本公司因違反空氣汙染防制法規定遭行政裁罰事宜", T.LEGAL_DISPUTE),
+        ("公告本公司罰鍰管理辦法修訂", T.OTHER),
+        # Abnormal trading wording used by the exchanges.
+        (
+            "本公司有價證券近期股量異常，故公告相關訊息以利投資人區別瞭解。",
+            T.MARKET_ATTENTION,
+        ),
+        (
+            "本公司有價證券近期有股價變動幅度較大情形，應櫃買中心要求公告相關訊息",
+            T.MARKET_ATTENTION,
+        ),
+        # Brokers' forums, seminars, corporate days and conferences.
+        ("本公司受邀參加國泰證券舉辦之「2026年Q4產業論壇」", T.INVITED_INVESTOR_EVENT),
+        ("本公司受邀參加富邦證券舉辦之2026 Q4富邦企業日", T.INVITED_INVESTOR_EVENT),
+        (
+            "本公司受邀參加J.P. Morgan舉辦之APAC Technology Conference",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("本公司受邀參加玉山證券舉辦之線上法人座談會", T.INVITED_INVESTOR_EVENT),
+        ("本公司受邀參加股東會", T.SHAREHOLDER_MEETING),
+        (
+            "公告本公司將參加Macquarie舉辦之Taiwan Conference及法人座談會",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("本公司將於115年12月04日召開法人座談會", T.BRIEFING),
+        # Leases, awards, dividend rate.
+        ("公告本公司終止不動產使用權資產租賃契約", T.ASSET_TRANSACTION),
+        ("公告本公司獲選為土地開發案之最優申請人", T.CONTRACT),
+        ("公告本公司調整配息率", T.DIVIDEND),
+    ],
+)
+def test_v65_out_of_sample_week_cases(title, expected):
+    assert classify_title(title) is expected
+
+
+# Observed titles from the already used development snapshot.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        (
+            "應臺灣證券交易所要求，說明115年11月28日工商時報有關本公司2027年營運展望之報導",
+            T.INCIDENT_OR_CLARIFICATION,
+        ),
+        (
+            "公告本公司接獲Apple主動通知，Apple平台將於五個營業日內恢復本公司開發者帳號與權利",
+            T.INCIDENT_OR_CLARIFICATION,
+        ),
+        (
+            "公告本公司將受邀參加「Bank of America: Advanced packaging roadmap - Optics powering the next wave of AI」之法說訊息",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        (
+            "公告本公司受中國信託證券邀請參加「第四季前瞻論壇」",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        (
+            "本公司受國泰證券邀請參加「2026第四季產業論壇壇」，說明本公司營運概況。",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("代子公司威盛實業股份有限公司公告除權基準日", T.DIVIDEND),
+        (
+            "代子公司元茂光電科技(武漢)有限公司公告累積處分人民幣保本型結構性存款商品達公告標準",
+            T.ASSET_TRANSACTION,
+        ),
+        ("本公司擬向關係人取得車位案", T.ASSET_TRANSACTION),
+        ("公告本公司委建高雄廠二期廠房興建工程", T.ASSET_TRANSACTION),
+        (
+            "公告本公司董事會決議通過收購悅樂飯店事業股份有限公司股權案",
+            T.ORGANISATION_AND_INVESTMENT,
+        ),
+        (
+            "代子公司國票證券投資顧問(股)公司公告第十一屆董事會選舉董事長",
+            T.EXECUTIVE_CHANGE,
+        ),
+        (
+            "代子公司第一金人壽保險股份有限公司公告方螢基先生代理董事長職務",
+            T.EXECUTIVE_CHANGE,
+        ),
+        ("公告本公司技術長職務調整", T.EXECUTIVE_CHANGE),
+        ("公告本公司取得新造貨櫃", T.ASSET_TRANSACTION),
+    ],
+)
+def test_v66_observed_titles(title, expected):
+    assert classify_title(title) is expected
+
+
+# Synthetic boundary cases; not production accuracy evidence.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("本公司受邀參加AI技術論壇", T.OTHER),
+        ("本公司受邀參加開源技術Conference", T.OTHER),
+        ("本公司受邀參加資安教育訓練座談會", T.OTHER),
+        ("公告本公司與客戶恢復交易", T.OTHER),
+        ("公告本公司恢復產品買賣", T.OTHER),
+        ("公告本公司股票恢復買賣", T.TRADING_RESTRICTION),
+        ("公告本公司董事會通過行政裁罰管理政策", T.OTHER),
+        ("公告本公司契約管理辦法", T.OTHER),
+        ("公告本公司衍生性商品交易達成個別契約損失上限管理政策", T.OTHER),
+        ("公告本公司從事衍生性商品交易達所訂個別契約損失上限 管理辦法", T.OTHER),
+        (
+            "公告本公司受邀參加國泰證券舉辦之產業論壇\n及法人座談會",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("公告本公司取得普通股股票上櫃買賣同意函", T.OTHER),
+        ("公告本公司行政裁罰教育訓練", T.OTHER),
+    ],
+)
+def test_v66_synthetic_guards(title, expected):
+    assert classify_title(title) is expected
+
+
+def test_v66_geographic_subsidiary_prefix():
+    assert is_subsidiary_notice(
+        "代日本子公司PharmaEssentia Japan KK公告配合日本金融主管機關針對某特定員工執行搜索調查"
+    )
+    assert not is_subsidiary_notice("公告本公司投資日本子公司")
+
+
+# V6.7: broker conferences that V6.6's context list missed (real titles from
+# the development corpus), plus guards that keep non-investor events OTHER.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        (
+            "本公司將受邀參加摩根士丹利25th Annual Asia Pacific論壇",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        (
+            "本公司受邀參加Jefferies舉辦之Jefferies London Healthcare Conference",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        (
+            '本公司受邀參加由UBS舉辦之"UBS Future Now 2026: Asia Technology and Innovation Conference"',
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("受邀參加美銀集團舉行BofA Asia Pacific Conference", T.INVITED_INVESTOR_EVENT),
+        (
+            "本公司受邀參加Morgan Stanley舉辦之Asia Pacific Conference",
+            T.INVITED_INVESTOR_EVENT,
+        ),
+        ("本公司受邀參加Google舉辦之開發者大會", T.OTHER),
+        ("本公司受邀參加經濟部舉辦之產業論壇", T.OTHER),
+    ],
+)
+def test_v67_broker_conference_context(title, expected):
+    assert classify_title(title) is expected
