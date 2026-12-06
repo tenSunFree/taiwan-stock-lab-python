@@ -814,3 +814,23 @@ def test_v66_geographic_subsidiary_prefix():
 )
 def test_v67_broker_conference_context(title, expected):
     assert classify_title(title) is expected
+
+
+# From the CodeRabbit review of PR #61 (synthetic false-positive guards).
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("公告本公司股票終止上市申請之評估", T.OTHER),
+        ("公告本公司股票終止上市", T.TRADING_RESTRICTION),
+        ("公告本公司修訂衍生性商品交易達損失上限之管理政策", T.OTHER),
+        ("本公司從事衍生性商品交易未達損失上限", T.OTHER),
+        ("本公司從事衍生性商品交易達損失上限", T.FINANCIAL_WARNING),
+        ("本公司受邀參加財團法人工業技術研究院舉辦之技術論壇", T.OTHER),
+        ("本公司受邀參加Google舉辦之Smart Cities Forum", T.OTHER),
+        ("本公司受邀參加Citi舉辦之Technology Forum", T.INVITED_INVESTOR_EVENT),
+        ("本公司受邀參加國泰證券舉辦之資安教育訓練座談會", T.OTHER),
+        ("本公司受邀參加國泰證券舉辦之產業論壇", T.INVITED_INVESTOR_EVENT),
+    ],
+)
+def test_pr61_coderabbit_false_positive_guards(title, expected):
+    assert classify_title(title) is expected

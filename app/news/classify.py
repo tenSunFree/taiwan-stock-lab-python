@@ -125,7 +125,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|(?:股票|有價證券).{0,12}(?:停止買賣|暫停買賣)"
                 r"|股票.{0,12}(?:可能被|將被|遭|即將)終止上市"
                 # '股票' is required: a bond's 終止上櫃買賣 is not this.
-                r"|股票.{0,6}終止(?:上市|上櫃)"
+                r"|股票.{0,6}終止(?:上市|上櫃)(?!\s*(?:之)?(?:申請|評估))"
                 r"|(?:證交所|證券交易所|櫃買中心|股票|有價證券).{0,40}恢復(?:交易|買賣)"
             ),
         ),
@@ -138,7 +138,7 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
             _p(
                 r"累積虧損達(?:實收資本額|資本額)(?:[一二三四五六七八九十]+分之[一二三四五六七八九十]+|半數|[0-9]+(?:\.[0-9]+)?%|百分之[一二三四五六七八九十百]+)"
                 r"|(?:債權銀行|債權人).{0,24}債務協商案"
-                r"|達(?!成).{0,40}損失上限(?!\s*(?:管理|政策|規範|辦法|計算))"
+                r"|(?<!未)達(?!成).{0,40}損失上限(?!\s*之?\s*(?:管理|政策|規範|辦法|計算))"
             ),
         ),
     ),
@@ -313,11 +313,13 @@ _RULES: tuple[tuple[EventType, tuple[re.Pattern[str], ...]], ...] = (
                 r"|(?:參加|參與).{0,100}(?:法人說明會|法說會|投資人說明會|投資.{0,6}論壇|法人座談會)"
                 r"|(?:參加|參與).{0,60}(?:corporate day|投資人會議)"
                 # Brokers' forums, seminars, corporate days and conferences.
-                r"|(?=.{0,160}(?:證券|證交所|投資人|法人|企業日|investment|corporate day|"
-                r"CGSI|CGS International|J\.?\s*P\.?\s*Morgan|Nomura|Goldman Sachs|"
-                r"Bank of America|BofA|Macquarie|Securit(?:ies|es|is)|Morgan Stanley|Jefferies|UBS|Citi|Daiwa|Mizuho|"
-                r"Goldman|HSBC|Barclays|BNP|Credit Suisse|Deutsche|Bernstein|Nomura|CLSA|KGI|"
+                r"|(?=.{0,160}(?:證券|證交所|投資人|(?<!財團)(?<!社團)法人|企業日|"
+                r"(?<![A-Za-z])(?:investment|corporate day|CGSI|CGS International|J\.?\s*P\.?\s*Morgan|"
+                r"Nomura|Goldman(?: Sachs)?|Bank of America|BofA|Macquarie|Securit(?:ies|es|is)|"
+                r"Morgan Stanley|Jefferies|UBS|Citi|Daiwa|Mizuho|HSBC|Barclays|BNP|"
+                r"Credit Suisse|Deutsche|Bernstein|CLSA|KGI)(?![A-Za-z])|"
                 r"摩根|美銀|花旗|瑞銀|高盛|野村|大和|麥格理|凱基|券商|投顧))"
+                r"(?!.{0,160}(?:教育訓練|訓練課程))"
                 r"(?:受邀|受.{1,20}邀請)(?:參加|參與).{0,140}(?:論壇|座談會|企業日|conference|forum|roadshow|tour|線上會議|法人說明|法說訊息)"
             ),
         ),
