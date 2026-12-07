@@ -834,3 +834,22 @@ def test_v67_broker_conference_context(title, expected):
 )
 def test_pr61_coderabbit_false_positive_guards(title, expected):
     assert classify_title(title) is expected
+
+
+# From the second CodeRabbit review of PR #61.
+@pytest.mark.parametrize(
+    "title,expected",
+    [
+        ("公告本公司股票終止上市申請業經證交所核准", T.TRADING_RESTRICTION),
+        ("公告本公司股票終止上市申請之評估", T.OTHER),
+        ("公告本公司股票終止上市申請", T.OTHER),
+        ("公告本公司修訂衍生性商品交易達所訂個別契約損失上限之管理政策", T.OTHER),
+        ("本公司從事衍生性商品交易未達所訂個別契約損失上限", T.OTHER),
+        ("本公司從事衍生性商品交易達所訂個別契約損失上限", T.FINANCIAL_WARNING),
+        ("公告本公司與甲公司簽訂重大契約，建置契約管理系統", T.CONTRACT),
+        ("公告本公司契約管理辦法", T.OTHER),
+        ("公告本公司契約範本修訂", T.OTHER),
+    ],
+)
+def test_pr61_second_review_guards(title, expected):
+    assert classify_title(title) is expected
