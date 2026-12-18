@@ -335,10 +335,8 @@ jobs:
       # ----------------------------------------------------------------
       # Resolve REPORT_DRY_RUN / LINE_DELIVERY_MODE.
       #
-      # VERIFIED AGAINST app/jobs/daily_ranking.py: these two flags are
-      # checked in two SEPARATE `if` blocks, not mutually exclusive.
-      # REPORT_DRY_RUN=true does NOT suppress a real broadcast on its
-      # own — a genuine preview-only run must force LINE_DELIVERY_MODE=off.
+      # The job itself forces LINE delivery off when REPORT_DRY_RUN=true.
+      # Keep the workflow guard as defense in depth.
       # ----------------------------------------------------------------
       - name: Resolve execution mode
         shell: bash
@@ -386,6 +384,7 @@ jobs:
           # without a hero image. Credentials come from the WIF auth step
           # above (ADC); the SA only needs roles/storage.objectCreator.
           CHART_GCS_BUCKET: ${{ vars.CHART_GCS_BUCKET }}
+          NEWS_FOCUS_DISPLAY: ${{ vars.NEWS_FOCUS_DISPLAY }}
           # Scheduled: the date pinned by `gate` from created_at.
           # Manual: the trading_date input (empty -> today in Taipei).
           TARGET_TRADING_DATE: ${{ github.event_name == 'schedule' && needs.gate.outputs.trading_date || github.event.inputs.trading_date }}

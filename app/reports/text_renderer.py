@@ -77,6 +77,11 @@ from app.domain.momentum_signal import (
 from app.domain.signal_status import SignalStatus
 from app.domain.technical_signal_builder import LowFirstLimitUpSignal
 from app.reports import signal_explainer as se
+from app.reports.news_view import (
+    NEWS_NOTE,
+    NewsFocusView,
+    text_lines as news_text_lines,
+)
 
 DISCLAIMER = (
     "本清單依公開市場資料及固定量化規則產生，"
@@ -441,6 +446,13 @@ class ReportStockView:
     low_level_first_limit_up_status: SignalStatus = SignalStatus.INSUFFICIENT_DATA
     # 漲多過熱 (app.domain.momentum_signal).
     momentum_overheated_status: SignalStatus = SignalStatus.INSUFFICIENT_DATA
+
+    # --- text-v17 / flex-v5: 近期焦點 (recent official announcement) ---
+    # Display only. Never read by scoring, ranking or Top N, and never an
+    # explanation of the limit-up (see app.reports.news_view). None means
+    # "no news block at all" (news display switched off); a NewsFocusView
+    # always says one of its three states.
+    news: NewsFocusView | None = None
 
 
 def top_factors(
@@ -1147,6 +1159,10 @@ def _render_stock_block(stock: ReportStockView, *, total_shown: int) -> list[str
     lines.append("")
     lines.extend(_render_fundamental_growth_lines(stock))
 
+    if stock.news is not None:
+        lines.append("")
+        lines.extend(news_text_lines(stock.news))
+
     lines.append("")
     lines.append(SECTION_DIVIDER)
     lines.extend(_render_primary_risk_lines(stock))
@@ -1221,12 +1237,12 @@ FIRST_BOARD_APPROXIMATION_NOTE = (
 )
 
 
-def _render_report_footer_lines() -> list[str]:
-    return [
-        STOCK_DIVIDER,
-        FIRST_BOARD_APPROXIMATION_NOTE,
-        DISCLAIMER,
-    ]
+def _render_report_footer_lines(*, show_news_note: bool = False) -> list[str]:
+    lines = [STOCK_DIVIDER, FIRST_BOARD_APPROXIMATION_NOTE]
+    if show_news_note:
+        lines.append(NEWS_NOTE)
+    lines.append(DISCLAIMER)
+    return lines
 
 
 def render_daily_report(
@@ -1286,7 +1302,11 @@ def render_daily_report(
     for stock in ranked_stocks:
         lines.extend(_render_stock_block(stock, total_shown=total_shown))
 
-    lines.extend(_render_report_footer_lines())
+    lines.extend(
+        _render_report_footer_lines(
+            show_news_note=any(s.news is not None for s in ranked_stocks)
+        )
+    )
 
     result = "\n".join(lines)
 
@@ -1390,7 +1410,9 @@ def render_daily_report_messages(
         strategy_version=strategy_version,
         ranking_limit=ranking_limit,
     )
-    footer_lines = _render_report_footer_lines()
+    footer_lines = _render_report_footer_lines(
+        show_news_note=any(s.news is not None for s in ranked_stocks)
+    )
 
     total_shown = len(ranked_stocks)
     stock_blocks = [

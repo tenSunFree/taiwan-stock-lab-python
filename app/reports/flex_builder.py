@@ -53,6 +53,8 @@ from app.domain.institutional_detail import (
     format_lots,
 )
 from app.domain.signal_status import SignalStatus
+from app.reports.news_view import NEWS_NOTE, NewsFocusView
+from app.reports.news_view import flex_lines as news_flex_lines
 from app.reports.text_renderer import (
     DISCLAIMER,
     FIRST_BOARD_APPROXIMATION_NOTE,
@@ -248,6 +250,29 @@ def _chart_note(stock: ReportStockView) -> str:
     return NOTE_CHART_UNAVAILABLE
 
 
+def _news_components(news: NewsFocusView) -> list[dict]:
+    """The 近期焦點 block. Deliberately NOT part of `_summary_rows`: like the
+    chart note it can differ between two runs of the same day (e.g. the
+    database was unreachable on one), and that must not turn a harmless
+    rerun into DeliveryContentConflict. A change of wording is covered by
+    the MESSAGE_VERSION bump instead."""
+    sizes = {"head": ("sm", _COLOR_TEXT), "body": ("sm", _COLOR_TEXT)}
+    components: list[dict] = [{"type": "separator", "margin": "md"}]
+    for role, text in news_flex_lines(news):
+        size, color = sizes.get(role, ("xxs", _COLOR_MUTED))
+        component: dict = {
+            "type": "text",
+            "text": text,
+            "wrap": True,
+            "size": size,
+            "color": color,
+        }
+        if role == "head":
+            component["weight"] = "bold"
+        components.append(component)
+    return components
+
+
 def _valid_hero_url(url: str | None) -> bool:
     return bool(url) and url.startswith("https://") and len(url) <= MAX_ACTION_URI_CHARS
 
@@ -400,8 +425,15 @@ def build_stock_bubble(
                         "color": _COLOR_MUTED,
                     }
                 )
+            if stock.news is not None:
+                contents.extend(_news_components(stock.news))
             contents.append({"type": "separator", "margin": "md"})
         contents.append(_text_component(row))
+
+    footer_notes = [FIRST_BOARD_APPROXIMATION_NOTE]
+    if stock.news is not None:
+        footer_notes.append(NEWS_NOTE)
+    footer_notes.append(DISCLAIMER)
 
     bubble: dict = {
         "type": "bubble",
@@ -419,18 +451,12 @@ def build_stock_bubble(
             "contents": [
                 {
                     "type": "text",
-                    "text": FIRST_BOARD_APPROXIMATION_NOTE,
+                    "text": note,
                     "wrap": True,
                     "size": "xxs",
                     "color": _COLOR_MUTED,
-                },
-                {
-                    "type": "text",
-                    "text": DISCLAIMER,
-                    "wrap": True,
-                    "size": "xxs",
-                    "color": _COLOR_MUTED,
-                },
+                }
+                for note in footer_notes
             ],
         },
     }

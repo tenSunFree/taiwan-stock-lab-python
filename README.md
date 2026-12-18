@@ -272,11 +272,23 @@ available.
 
 ### News Events (official announcements)
 
-Groundwork for a "近期焦點" (recent developments) line on each card.
-**Not yet wired into `daily_ranking.py`**: nothing in this section
-affects scoring, ranking, the report text, the Flex cards, or delivery.
-News is only ever framed as recent developments, never as an explanation
-of why a stock hit limit-up.
+Each ranked stock carries a **近期焦點** block (text report and Flex card,
+`text-v17` / `flex-v5`): the most notable official announcement of the last
+3 trading days (widened to 5 only when a stock has nothing suitable), shown
+with its own title, type, date and the label 公開資訊觀測站 plus
+`公告範圍至 M/D`. Three states, never merged: an announcement, `近期無符合條件的
+重大訊息`, or `資料暫時無法確認` (collection not reliable, database
+unreachable, no snapshot). Only MEDIUM and HIGH tier announcements are
+shown; the date is an upper bound, not proof of collection completeness.
+Report-day announcements are never used; the collection cutoff is 17:00. It is
+**display only**: scoring, ranking and Top N never read it, a news failure
+never blocks the quantitative report, and the block is excluded from the
+Flex idempotency fingerprint. Text fallback still hashes the complete text,
+so changed text can fail closed on retries. Do not manually re-broadcast a
+partially delivered report without checking its delivery records. Set
+`NEWS_FOCUS_DISPLAY=off` to remove the block without a code change. News is
+only ever framed as recent developments, never as an explanation of why a
+stock hit limit-up, and the report says so.
 
 - TWSE `t187ap04_L` and TPEx `mopsfin_t187ap04_O` 每日重大訊息 open data
   are fetched by `AnnouncementClient`, a `MarketDataClient` subclass, so
@@ -370,7 +382,7 @@ of why a stock hit limit-up.
   announced before the window. The tiers are not read from
   `config/news-v1.yaml` yet.
 - `app.news.service.select_news`: the "recent focus" pick for the stocks of
-  one report (pure logic, not wired into the report yet). Window: the last
+  one report (pure logic, consumed by the display layer). Window: the last
   3 trading days before the report day, widened to 5 per stock only when it
   has nothing suitable; only MEDIUM and HIGH notices count. Only rows first
   fetched by a fixed cutoff (17:00 Taipei on the report day) are used, so a
@@ -395,7 +407,7 @@ of why a stock hit limit-up.
   re-fetching never duplicates a row or rewrites the original
   `fetched_at`. Created through the same `checkfirst=True` bootstrap as
   the other tables (`ensure_news_tables()`), which `app.jobs.news_collect`
-  calls before storing; the daily ranking job does not use it yet
+  calls before storing; the daily ranking job reads the existing tables
 - `news_collection_runs` table: one row per source per collection run
   (`app.news.runs.CollectionRun`: started/finished time, success, raw /
   mapped / inserted row counts, published date range, error class name).
@@ -421,8 +433,8 @@ of why a stock hit limit-up.
   market's floor on the report day (TWSE 09:00, TPEx 15:00: the previous
   day's notices first appear in the 09:17 and 15:17 runs), every stock is
   `DATA_UNAVAILABLE` and `unavailable_reason` says why; V1 is all-or-nothing
-  across markets. The floors are observed collector timings, adjustable. Not wired into
-  `daily_ranking` yet
+  across markets. The floors are observed collector timings, adjustable. Used by
+  `daily_ranking` after ranking is final
 - `config/news-v1.yaml` holds the planned window lengths and ranking
   weights. Like `strategy-v1.yaml`'s penalty table, no loader reads it
   yet
@@ -716,22 +728,10 @@ of why a stock hit limit-up.
   (see [Disclaimer](#disclaimer)), which is always the report's last
   line. The "📌 功能進度" checklist at the top is unchanged. This is a
   display-only change; scoring, ranking, and signals are unaffected
-- `REPORT_DRY_RUN=true` prints the exact report text to stdout for
-  manual inspection — as of `text-v12`, when the report is split into
-  multiple messages, each is printed as its own numbered preview block
-  (`REPORT_DRY_RUN preview N/M`). **`REPORT_DRY_RUN` and
-  `LINE_DELIVERY_MODE` are independent switches**, not mutually
-  exclusive: `app/jobs/daily_ranking.py` checks them in two separate
-  `if` blocks, so `REPORT_DRY_RUN=true` combined with
-  `LINE_DELIVERY_MODE=broadcast` prints the preview AND performs a real
-  broadcast. A genuine preview-only run requires `REPORT_DRY_RUN=true`
-  together with `LINE_DELIVERY_MODE=off` — which is exactly what the
-  scheduled workflow's manual `dry_run` input enforces (see Git
-  Workflow & CI/CD below). Dry-run also does not mean "zero database
-  writes": EPS observation rows are still written to `DATABASE_URL`
-  during feature-building whenever it is configured (benign,
-  append-only, revision-safe — see Enrichment (TWSE / TPEx Financial
-  Statements) above)
+- `REPORT_DRY_RUN=true` prints the report and forces LINE delivery off,
+  regardless of `LINE_DELIVERY_MODE`. No LINE calls, GCS uploads or delivery
+  DB writes occur. EPS observation writes can still occur whenever
+  `DATABASE_URL` is configured (append-only, revision-safe).
 - As of `flex-v1` the default LINE message is a Flex carousel, so
   `REPORT_DRY_RUN=true` also previews it **locally**: each stock's K-line
   chart is drawn to `flex_preview/<code>_<YYYYMMDD>.png` and the
@@ -760,8 +760,8 @@ of why a stock hit limit-up.
   version (no wall-clock timestamp embedded in it), which is what
   makes database-level idempotency actually hold across reruns
 - The report FORMAT itself is separately versioned via
-  `MESSAGE_VERSION` (currently `flex-v4` for the Flex carousel; the
-  plain-text fallback report is `text-v16`) — bumped whenever the
+  `MESSAGE_VERSION` (currently `flex-v5` for the Flex carousel; the
+  plain-text fallback report is `text-v17`) — bumped whenever the
   rendered template's shape or line semantics change, independent of
   `STRATEGY_VERSION`'s scoring-logic versioning, so a format-only
   change and a scoring-only change can each be tracked and
@@ -776,15 +776,15 @@ of why a stock hit limit-up.
   fully confirmed the card says `⚪ 法人籌碼｜資料不足` and hides the button;
   a failed image upload drops only the button. Dry-run previews
   (`REPORT_DRY_RUN`) also write `*_institutional.png` next to the charts.
-- As of `flex-v3` (still true in `flex-v4`) the carousel is preceded by a one-line plain-text
+- As of `flex-v3` (still true in `flex-v5`) the carousel is preceded by a one-line plain-text
   headline (`每日漲停股量化觀察 MM/DD｜N 檔`, N = the total number of
   stocks shown), sent as its own delivery part: a one-carousel day is
   `p01-of-02` (headline) + `p02-of-02` (cards), and a 13-stock day is
   `p01-of-03` (headline) + two carousels. If any part fails the run
   fails and later parts are not attempted; a rerun that rebuilds the
-  same `flex-v4` parts skips the ones already sent and resumes from the
+  same `flex-v5` parts skips the ones already sent and resumes from the
   failed one. If a later rerun falls back to the plain-text report
-  instead (`text-v16`), that is a different message version and
+  instead (`text-v17`), that is a different message version and
   therefore a separate delivery identity, not a resume
 - Two intentionally separate idempotency mechanisms:
   a SHA-256 **database idempotency key** (trading date + strategy
@@ -904,15 +904,26 @@ On the phone, confirm in order:
 4. The regulatory rows read as "not confirmed" / confirmed as expected,
    and no card shows buy/sell wording.
 
+## Recent-focus rollout safeguards
+
+- The built-in TWSE calendar covers 2026–2027 scheduled closures; emergency
+  closures are not automatic. Extend the table for 2028 and later.
+- Use the latest available market session for live-data preview; historical
+  overrides can return WAITING_FOR_DATA because exchange APIs are latest-only.
+- A message-version bump, text fallback, or changed part count can produce new
+  delivery identities. Never broadcast the same trading date again merely to
+  test the new format. Keep the display flag stable during a partial retry.
+- `news-collect` remains enabled. Keep V6.7 frozen until the planned sample
+  validation. No classification rules or database schema are changed here.
+
 ## Roadmap
 
 - **News events (in progress)** — official-announcement ingestion,
-  storage and preprocessing exist (see Features → News Events). Still to
+  storage, preprocessing and recent-focus display exist (see Features → News Events). Still to
   come, in this order: LLM-assisted same-event grouping, category and
   neutral summary (strict schema validation, falling back to the original
   title on any failure), explainable event ranking with a stored score
-  breakdown, a per-run snapshot, and finally a "近期焦點" block on the
-  Flex cards. A "更多新聞" button that replies on tap needs an HTTPS
+  breakdown and a persisted per-run snapshot. A "更多新聞" button that replies on tap needs an HTTPS
   webhook receiver, which this batch-only project does not have yet (the
   same prerequisite as Phase 6 below); the alternative is a pre-rendered
   page linked by URI, like the 📊 明細 button
@@ -1106,7 +1117,8 @@ Environment variables consumed by the job (see
 | `FINMIND_TOKEN`             | FinMind API token                                                                            |
 | `DATABASE_URL`              | PostgreSQL connection string (delivery idempotency + EPS observations); in CI, `127.0.0.1:5432` via Cloud SQL Auth Proxy |
 | `TARGET_TRADING_DATE`       | Manual override for `workflow_dispatch` backfills; defaults to today                         |
-| `REPORT_DRY_RUN`            | `true` → also print the report to stdout. Independent of `LINE_DELIVERY_MODE` — set that to `off` for a genuine preview-only run |
+| `REPORT_DRY_RUN`            | `true` → print report and force LINE delivery off |
+| `NEWS_FOCUS_DISPLAY`        | `off` disables recent-focus display (default on); GitHub repository variable of the same name |
 | `REPORT_PREVIEW_DIR`        | Directory for the dry-run Flex preview files (default `flex_preview`) |
 | `CHART_GCS_BUCKET`          | GCS bucket for the Flex K-line images. Empty/unset → cards are sent without a hero image (repository **variable**, not a secret) |
 | `CHART_PUBLIC_BASE_URL`     | Optional public base URL for the images (CDN / custom domain); default `https://storage.googleapis.com/<bucket>` |
@@ -1660,7 +1672,7 @@ app/jobs/              Scheduled job entry points
       re-run here since `tests.yml` already gates `main`
     - Manual `workflow_dispatch` accepts `trading_date`, `dry_run`
       (default on — forces `LINE_DELIVERY_MODE=off`, since the two
-      flags are independent in code) and `delivery_mode` (`off` /
+      dry run also forces delivery off in code) and `delivery_mode` (`off` /
       `push` / `broadcast`)
   - Three independent layers prevent duplicate sends: the `gate` job
     (avoids re-running the pipeline after a success), the

@@ -9,7 +9,8 @@ scoring to select a research-only Top N (see RANKING_LIMIT below).
 When REPORT_DRY_RUN is
 enabled, the selected results are adapted into the existing report
 view model and rendered as LINE-compatible text, then printed to
-stdout for manual inspection — no LINE call, no DB write.
+stdout for manual inspection — no LINE call or delivery DB write.
+    EPS observation writes can still occur; dry-run forces delivery off.
 LINE_DELIVERY_MODE controls real delivery through DeliveryService:
 "off" (default) does nothing; "push" sends to a single LINE_TARGET_ID
 (for testing a report-format change without notifying every
@@ -244,6 +245,7 @@ from app.reports.chart_images import (
 )
 from app.reports.flex_builder import build_alt_text, build_flex_carousels
 from app.reports.flex_preview import run_flex_preview
+from app.reports.news_view import NewsFocusView, build_news_views
 from app.reports.report_builder import build_report_stocks
 from app.reports.text_renderer import (
     MAX_LINE_TEXT_UTF16_UNITS,
@@ -281,6 +283,7 @@ from app.ingestion.tpex_mapper import build_daily_prices as build_tpex_daily_pri
 from app.ingestion.tpex_mapper import (
     roc_date_to_gregorian as tpex_roc_date_to_gregorian,
 )
+from app.ingestion.market_holidays import COVERED_THROUGH
 from app.ingestion.trading_calendar import TradingCalendar
 from app.ingestion.twse_mapper import build_daily_prices as build_twse_daily_prices
 from app.ingestion.twse_mapper import parse_stock_day_all_csv
@@ -551,8 +554,19 @@ STRATEGY_VERSION = "rule-v1.2.0"
 # summary, or "資料不足") and, when the detail image is hosted, a 📊 明細 URI
 # action. Visible content change -> new version, so a same-day rerun after
 # deploy cannot collide with flex-v3 delivery records.
-MESSAGE_VERSION = "flex-v4"
-TEXT_MESSAGE_VERSION = "text-v16"
+#
+# flex-v5 / text-v17: every stock gains a 近期焦點 block — the most notable
+# recent official announcement (公開資訊觀測站), "no suitable announcement",
+# or "資料暫時無法確認" — and a one-line note that it is not the reason for the
+# limit-up. Display only: scoring, ranking and Top N never read it. The news
+# text is NOT part of the Flex idempotency fingerprint (like the chart note,
+# it can differ between two runs of one day, e.g. a database outage), so the
+# wording change is covered by this version bump. Text fallback still
+# hashes the full text; changed fallback content can fail closed.
+# NEWS_FOCUS_DISPLAY=off
+# removes the block again without a code change.
+MESSAGE_VERSION = "flex-v5"
+TEXT_MESSAGE_VERSION = "text-v17"
 
 # CRITICAL for delivery idempotency: the same
 # trading_date + strategy_version + target + message_version MUST
@@ -1512,6 +1526,42 @@ def _load_news_snapshot_safely(
         return None
 
 
+def news_display_enabled() -> bool:
+    """NEWS_FOCUS_DISPLAY=off|false|0|no switches the 近期焦點 block off."""
+    value = os.environ.get("NEWS_FOCUS_DISPLAY", "on").strip().lower()
+    return value not in {"off", "false", "0", "no"}
+
+
+def _build_news_views_safely(
+    snapshot: NewsSnapshot | None,
+    stock_ids: Sequence[str],
+    report_date: dt.date,
+) -> dict[str, NewsFocusView] | None:
+    """Render all requested stocks; only the explicit off switch hides the block."""
+    if not news_display_enabled():
+        logger.info("news_focus_display=off: no 近期焦點 block in this report")
+        return None
+    try:
+        if snapshot is not None and snapshot.report_date != report_date:
+            logger.warning("news_snapshot_date_mismatch report_date=%s", report_date)
+            snapshot = None
+        return build_news_views(
+            snapshot, stock_ids, data_through=report_date - dt.timedelta(days=1)
+        )
+    except Exception as exc:  # noqa: BLE001 - news must never fail the report
+        logger.error(
+            "news_view_failed report_date=%s error_type=%s",
+            report_date,
+            type(exc).__name__,
+        )
+        from app.reports.news_view import NewsFocusStatus
+
+        return {
+            stock_id: NewsFocusView(NewsFocusStatus.DATA_UNAVAILABLE)
+            for stock_id in stock_ids
+        }
+
+
 def build_outbound_messages(
     *,
     report_stocks: list,
@@ -1522,8 +1572,8 @@ def build_outbound_messages(
     """The messages to deliver and the message_version they go out under.
 
     Qualified stocks -> a one-line headline text, then the Flex carousel(s)
-    (flex-v4). Anything that stops the
-    carousel from being built -> the plain-text report (text-v16). A
+    (flex-v5). Anything that stops the
+    carousel from being built -> the plain-text report (text-v17). A
     stock-level chart problem never gets here: prepare_chart_heroes only
     drops that stock's hero image. No qualified stock -> the text
     "nothing today" report, as before.
@@ -1614,6 +1664,15 @@ def run(
             _default_news_snapshot_loader,
             database_url=os.environ.get("DATABASE_URL", "").strip(),
             is_trading_day=calendar.is_trading_day,
+        )
+
+    if not calendar.is_covered(target_date):
+        logger.warning(
+            "trading_calendar_not_covered target_date=%s: the built-in holiday "
+            "table ends %s, so only weekends are known to be closed; extend "
+            "app/ingestion/market_holidays.py",
+            target_date,
+            COVERED_THROUGH,
         )
 
     if not calendar.is_trading_day(target_date):
@@ -2283,15 +2342,14 @@ def _run_pipeline(
     )
     log_top_ranked(top_ranked, stock_master)
 
-    # --- Step 6.5: recent-focus news snapshot (LOG ONLY in this stage) ---
+    # --- Step 6.5: recent-focus news snapshot (display only) ---
     # Looks up official announcements for the stocks that will be reported.
-    # Everything about it is isolated from the quantitative report: it runs
-    # after ranking is final, uses its own database engine, never raises
-    # (any failure is logged and becomes None), and its result is not passed
-    # to scoring, ranking, rendering, the delivery fingerprint or the message
-    # version. Later stages will keep and use the snapshot; until then the
-    # `news_snapshot` / `news_pick` log lines are the only output.
-    _load_news_snapshot_safely(
+    # It runs after ranking is final, uses its own database engine and never
+    # raises (any failure is logged and becomes None). Its result is NOT
+    # passed to scoring, ranking or Top N; it only feeds the 近期焦點 block of
+    # the report below, where None / a missing answer is shown as
+    # "資料暫時無法確認", never as "no news".
+    news_snapshot = _load_news_snapshot_safely(
         news_snapshot_loader,
         [stock.stock_id for stock in top_ranked],
         target_date,
@@ -2300,6 +2358,11 @@ def _run_pipeline(
     # --- Step 7: report rendering (shared by dry-run preview and live delivery) ---
     report_dry_run = env_flag("REPORT_DRY_RUN")
     line_delivery_mode = os.environ.get("LINE_DELIVERY_MODE", "off").strip().lower()
+
+    if report_dry_run:
+        if line_delivery_mode != "off":
+            logger.warning("REPORT_DRY_RUN=true: LINE delivery forced off")
+        line_delivery_mode = "off"
 
     if line_delivery_mode not in {"off", "push", "broadcast"}:
         logger.error(
@@ -2322,6 +2385,11 @@ def _run_pipeline(
             candidates=candidates_by_stock_id,
             features_by_stock=features_by_stock_id,
             regulatory_by_stock=regulatory_by_stock,
+            news_by_stock=_build_news_views_safely(
+                news_snapshot,
+                [stock.stock_id for stock in top_ranked],
+                target_date,
+            ),
         )
 
         # IMPORTANT: must stay deterministic for same-day idempotent
