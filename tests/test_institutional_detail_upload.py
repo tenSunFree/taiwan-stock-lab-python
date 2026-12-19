@@ -179,7 +179,7 @@ def test_card_links_to_the_uploaded_detail_image():
 
     uploader = BothKindsUploader()
     messages, version, expected = _outbound([with_detail(stock_id="2330")], uploader)
-    assert version == expected == "flex-v4"
+    assert version == expected == "flex-v5"
     flex = json.dumps(messages[-1].payload, ensure_ascii=False)
     assert "📊 明細" in flex
     assert "https://img.example.com/institutional/2330.png" in flex

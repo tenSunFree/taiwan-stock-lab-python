@@ -3244,7 +3244,7 @@ def test_pipeline_features_flow_through_report_builder_into_a_rendered_chart():
     assert render_stock_chart_png(view).startswith(b"\x89PNG")
 
 
-# --- Flex carousel delivery (flex-v4) + text fallback (text-v16) ------------
+# --- Flex carousel delivery (flex-v5) + text fallback (text-v17) ------------
 
 
 def _flex_run(
@@ -3359,8 +3359,8 @@ HERO_URL = "https://storage.googleapis.com/b/charts/2026/08/07/6150_20260807_abc
 def test_message_versions_are_flex_v3_and_text_v16():
     from app.jobs.daily_ranking import MESSAGE_VERSION, TEXT_MESSAGE_VERSION
 
-    assert MESSAGE_VERSION == "flex-v4"
-    assert TEXT_MESSAGE_VERSION == "text-v16"
+    assert MESSAGE_VERSION == "flex-v5"
+    assert TEXT_MESSAGE_VERSION == "text-v17"
 
 
 def test_qualified_stocks_are_delivered_as_headline_then_one_flex_carousel(
@@ -3391,8 +3391,8 @@ def test_qualified_stocks_are_delivered_as_headline_then_one_flex_carousel(
     assert bubble["hero"]["url"] == HERO_URL
     assert bubble["hero"]["action"] == {"type": "uri", "uri": HERO_URL}
     assert [r.message_version for r in session.query(MessageDelivery).all()] == [
-        "flex-v4:p01-of-02",
-        "flex-v4:p02-of-02",
+        "flex-v5:p01-of-02",
+        "flex-v5:p02-of-02",
     ]
 
 
@@ -3456,7 +3456,7 @@ def test_flex_build_failure_falls_back_to_the_text_report(
     assert "flex_build_failed report_date=2026-08-07 stock_count=1" in caplog.text
     assert all(m["type"] == "text" for body in bodies for m in body["messages"])
     versions = [r.message_version for r in session.query(MessageDelivery).all()]
-    assert versions and all(v.startswith("text-v16:") for v in versions)
+    assert versions and all(v.startswith("text-v17:") for v in versions)
 
 
 def test_no_qualified_stock_still_sends_the_text_report_with_the_new_checkmark(

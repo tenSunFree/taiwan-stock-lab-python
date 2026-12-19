@@ -19,6 +19,12 @@ from __future__ import annotations
 import datetime as dt
 from dataclasses import dataclass
 
+from app.ingestion.market_holidays import (
+    COVERED_FROM,
+    COVERED_THROUGH,
+    TWSE_CLOSED_WEEKDAYS,
+)
+
 
 @dataclass(frozen=True)
 class TradingCalendarEntry:
@@ -42,10 +48,24 @@ class TradingCalendar:
 
     def __init__(self, holiday_dates: set[dt.date] | None = None) -> None:
         # holiday_dates: national holidays / ad-hoc closures / typhoon
-        # closure dates. Recommended to import these from TWSE's
-        # annual announcement into the DB rather than hardcoding them
-        # in source code.
-        self._holiday_dates = holiday_dates or set()
+        # closure dates. None (the default) means the built-in TWSE
+        # calendar for 2026-2027 (app.ingestion.market_holidays); passing a
+        # set REPLACES it, e.g. a test, or a DB-backed list that also holds
+        # ad-hoc closures.
+        self._holiday_dates = (
+            TWSE_CLOSED_WEEKDAYS if holiday_dates is None else holiday_dates
+        )
+        self._uses_builtin_calendar = holiday_dates is None
+
+    def is_covered(self, target_date: dt.date) -> bool:
+        """Whether the holiday table can be trusted for this date.
+
+        Outside the built-in range the answer to is_trading_day() is
+        "weekday or not" only.  A caller can log that instead of pretending
+        to know.  A caller-supplied holiday set is taken as complete."""
+        if not self._uses_builtin_calendar:
+            return True
+        return COVERED_FROM <= target_date <= COVERED_THROUGH
 
     def is_trading_day(self, target_date: dt.date) -> bool:
         if target_date.weekday() >= 5:  # Saturday, Sunday

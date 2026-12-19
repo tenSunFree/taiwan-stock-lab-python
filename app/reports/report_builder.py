@@ -107,12 +107,15 @@ signal.
 
 from __future__ import annotations
 
+from typing import Mapping
+
 from app.domain.candidate_builder import Candidate
 from app.domain.features import StockFeatures
 from app.domain.models import RegulatoryRiskStatus, StockMaster
 from app.domain.risk_inputs import is_one_price_limit_up
 from app.domain.scoring import FACTOR_WEIGHTS, ScoredStock
 from app.domain.signal_status import SignalStatus
+from app.reports.news_view import NewsFocusView
 from app.reports.text_renderer import FACTOR_DISPLAY_NAMES, ReportStockView
 
 
@@ -123,6 +126,7 @@ def build_report_stocks(
     candidates: dict[str, Candidate],
     features_by_stock: dict[str, StockFeatures],
     regulatory_by_stock: dict[str, RegulatoryRiskStatus] | None = None,
+    news_by_stock: Mapping[str, NewsFocusView] | None = None,
 ) -> list[ReportStockView]:
     """
     candidates: stock_id -> Candidate, keyed from the same
@@ -145,8 +149,13 @@ def build_report_stocks(
         `features_by_stock` above, an absent entry here is the
         ordinary case (most stocks aren't flagged), not an invariant
         violation.
+    news_by_stock: stock_id -> NewsFocusView (app.reports.news_view), the
+        "近期焦點" display. None (default) or a missing key means that
+        stock's block is not rendered at all. Display only: nothing here
+        feeds back into scoring or ranking.
     """
     regulatory_by_stock = regulatory_by_stock or {}
+    news_by_stock = news_by_stock or {}
     results: list[ReportStockView] = []
 
     for rank, scored in enumerate(ranked_stocks, start=1):
@@ -290,6 +299,7 @@ def build_report_stocks(
                 low_level_status=low_level_status,
                 low_level_first_limit_up_status=low_level_first_limit_up_status,
                 momentum_overheated_status=scored.momentum_overheated_status,
+                news=news_by_stock.get(scored.stock_id),
             )
         )
 
