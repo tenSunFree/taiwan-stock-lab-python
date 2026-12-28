@@ -422,7 +422,7 @@ def main():
     p.add_argument(
         "--database",
         action="store_true",
-        help="Use dedicated PREMARKET_DATABASE_URL, pre-create tables",
+        help="Use DATABASE_URL, tables must already exist",
     )
     p.add_argument(
         "--self-test",
@@ -455,14 +455,12 @@ def main():
         line = LineMessagingClient(channel_access_token=token, max_attempts=1)
     if a.use_token and not os.getenv("FINMIND_TOKEN"):
         p.error("missing FINMIND_TOKEN")
-    if a.database and (
-        not os.getenv("PREMARKET_DATABASE_URL") or a.phase == "init-local"
-    ):
+    if a.database and (not os.getenv("DATABASE_URL") or a.phase == "init-local"):
         p.error("check database configuration")
     folder = Path("out/premarket")
     folder.mkdir(exist_ok=True, parents=True)
     db = create_engine(
-        os.environ["PREMARKET_DATABASE_URL"]
+        os.environ["DATABASE_URL"]
         if a.database
         else "sqlite:///out/premarket/shadow.sqlite3",
         hide_parameters=True,
