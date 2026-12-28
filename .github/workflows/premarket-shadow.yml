@@ -87,7 +87,7 @@ jobs:
 
       - name: Collect a shadow observation only
         env:
-          PREMARKET_DATABASE_URL: ${{ secrets.PREMARKET_DATABASE_URL }}
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PREMARKET_TW_CLOSED: ${{ vars.PREMARKET_TW_CLOSED }}
           PREMARKET_US_CLOSED: ${{ vars.PREMARKET_US_CLOSED }}
           PREMARKET_NIGHT_CLOSED: ${{ vars.PREMARKET_NIGHT_CLOSED }}
