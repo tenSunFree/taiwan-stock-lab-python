@@ -1,14 +1,25 @@
 name: premarket-shadow
 on:
   workflow_dispatch:
+    inputs:
+      phase:
+        description: auto picks cash after 18:00, am before 08:30, otherwise audit
+        type: choice
+        default: auto
+        options: [auto, cash, am, audit]
   schedule:
-    # UTC -> Taipei 19:37 / 21:37 and 07:35 / 08:01 / 08:09 / 08:18 / 08:25
+    # Taipei 19:37 / 21:37, evening snapshot
     - cron: "37 11,13 * * 1-5"
-    - cron: "35 23 * * 0-4"
-    - cron: "1,9,18,25 0 * * 1-5"
+    # Taipei 07:35 / 07:47 / 08:09, morning run and backups. GitHub starts jobs
+    # late or drops them around 00:00 UTC, so start early and wait for 08:00.
+    - cron: "35,47 23 * * 0-4"
+    - cron: "9 0 * * 1-5"
+    # Taipei 08:37, read-only check that today has a frozen result
+    - cron: "37 0 * * 1-5"
 permissions: {}
 concurrency:
-  group: premarket-shadow
+  # The audit must not replace a queued morning run, or be replaced by one.
+  group: premarket-shadow-${{ github.event.schedule == '37 0 * * 1-5' && 'audit' || 'run' }}
   cancel-in-progress: false
 env:
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -21,7 +32,7 @@ jobs:
   observe:
     if: github.ref == 'refs/heads/main' && vars.PREMARKET_SHADOW == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 70
     permissions:
       contents: read
       id-token: write
@@ -33,9 +44,34 @@ jobs:
         with:
           python-version: '3.12'
           cache: pip
+      - name: Check the trading calendar and choose the phase
+        env:
+          TRIGGER: ${{ github.event.schedule }}
+          REQUESTED: ${{ inputs.phase || 'auto' }}
+          PREMARKET_TW_CLOSED: ${{ vars.PREMARKET_TW_CLOSED }}
+        run: python -m app.premarket.runner plan --trigger "$TRIGGER" --phase "$REQUESTED"
       - name: Install dependencies
+        if: env.PHASE != 'closed'
+        timeout-minutes: 6
         run: python -m pip install -r requirements.txt tzdata
+
+      - name: Download Cloud SQL Auth Proxy (checksum-verified)
+        if: env.PHASE != 'closed'
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 2 --connect-timeout 10 --max-time 60 -o cloud-sql-proxy \
+            "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/${CLOUD_SQL_PROXY_VERSION}/cloud-sql-proxy.linux.amd64"
+          echo "${CLOUD_SQL_PROXY_SHA256}  cloud-sql-proxy" | sha256sum --check --strict
+          chmod +x cloud-sql-proxy
+          ./cloud-sql-proxy --version
+
+      - name: Wait for the morning window
+        if: env.PHASE == 'am'
+        run: python -m app.premarket.runner wait
+
       - name: Authenticate to Google Cloud (Workload Identity Federation)
+        if: env.PHASE != 'closed'
         uses: google-github-actions/auth@v3
         with:
           project_id: ${{ env.GCP_PROJECT_ID }}
@@ -44,17 +80,8 @@ jobs:
           # Default create_credentials_file=true exports
           # GOOGLE_APPLICATION_CREDENTIALS, which the proxy picks up.
 
-      - name: Download Cloud SQL Auth Proxy (checksum-verified)
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fsSL -o cloud-sql-proxy \
-            "https://storage.googleapis.com/cloud-sql-connectors/cloud-sql-proxy/${CLOUD_SQL_PROXY_VERSION}/cloud-sql-proxy.linux.amd64"
-          echo "${CLOUD_SQL_PROXY_SHA256}  cloud-sql-proxy" | sha256sum --check --strict
-          chmod +x cloud-sql-proxy
-          ./cloud-sql-proxy --version
-
       - name: Start Cloud SQL Auth Proxy on 127.0.0.1:5432
+        if: env.PHASE != 'closed'
         shell: bash
         run: |
           set -euo pipefail
@@ -84,22 +111,17 @@ jobs:
           cat "${RUNNER_TEMP}/cloud-sql-proxy.log"
           exit 1
 
-
-      - name: Collect a shadow observation only
+      - name: Collect or verify a shadow observation
+        if: env.PHASE != 'closed'
+        timeout-minutes: 33
         env:
+          # Fail instead of hanging when the database does not answer.
+          PGCONNECT_TIMEOUT: '10'
+          PGOPTIONS: '-c statement_timeout=30000 -c lock_timeout=10000'
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
           PREMARKET_TW_CLOSED: ${{ vars.PREMARKET_TW_CLOSED }}
           PREMARKET_US_CLOSED: ${{ vars.PREMARKET_US_CLOSED }}
           PREMARKET_NIGHT_CLOSED: ${{ vars.PREMARKET_NIGHT_CLOSED }}
           REPORT_DRY_RUN: 'true'
           LINE_DELIVERY_MODE: 'off'
-          TRIGGER: ${{ github.event.schedule }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          case "$TRIGGER" in
-            "37 11,13 * * 1-5") phase=cash ;;
-            "") if (( 10#$(TZ=Asia/Taipei date +%H) >= 18 )); then phase=cash; else phase=am; fi ;;
-            *) phase=am ;;
-          esac
-          python -m app.premarket.job "$phase" --database
+        run: python -m app.premarket.runner "$PHASE"
