@@ -4,8 +4,8 @@ GitHub can start scheduled runs late or drop them, so the morning run starts
 early, waits for 08:00, retries inside one job, and trusts only the frozen row
 in the database. A separate audit run reports days without a frozen result.
 
-plan and wait run before the dependencies are installed, so third-party imports
-stay inside the functions that need them.
+plan runs before the dependencies are installed, so third-party imports stay
+inside the functions that need them.
 """
 
 from __future__ import annotations
@@ -28,7 +28,9 @@ OPEN = time(8, 0, 30)
 FALLBACK = time(8, 25, 5)  # the job may freeze a degraded card from 08:25
 STOP = time(8, 28)
 DEADLINE = time(8, 30)
-ATTEMPT_SECONDS = 210
+# Two sources that time out on every retry take about 220 seconds before the
+# last fallback, so the cap must stay above that.
+ATTEMPT_SECONDS = 280
 SCOPE = "internal:premarket:shadow"  # same scope as job.execute()
 
 

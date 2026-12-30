@@ -189,7 +189,11 @@ def test_workflow_matches_the_runner():
     # PyYAML reads the bare key `on` as True.
     crons = {item["cron"] for item in flow[True]["schedule"]}
     assert crons == {runner.EVENING, *runner.MORNING, runner.AUDIT}
-    assert runner.AUDIT in flow["concurrency"]["group"]
+    group = flow["concurrency"]["group"]
+    assert runner.AUDIT in group and "inputs.phase == 'audit'" in group
+    # The longest accepted wait starts at 07:00:30 and may collect until 08:30.
+    assert flow["jobs"]["observe"]["timeout-minutes"] >= 95
+    assert runner.ATTEMPT_SECONDS > 220
     steps = flow["jobs"]["observe"]["steps"]
     commands = [step.get("run", step.get("uses", "")) for step in steps]
     order = [

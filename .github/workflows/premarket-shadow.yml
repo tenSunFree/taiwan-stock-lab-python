@@ -19,7 +19,7 @@ on:
 permissions: {}
 concurrency:
   # The audit must not replace a queued morning run, or be replaced by one.
-  group: premarket-shadow-${{ github.event.schedule == '37 0 * * 1-5' && 'audit' || 'run' }}
+  group: premarket-shadow-${{ (github.event.schedule == '37 0 * * 1-5' || inputs.phase == 'audit') && 'audit' || 'run' }}
   cancel-in-progress: false
 env:
   GCP_PROJECT_ID: ${{ vars.GCP_PROJECT_ID }}
@@ -32,7 +32,8 @@ jobs:
   observe:
     if: github.ref == 'refs/heads/main' && vars.PREMARKET_SHADOW == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 70
+    # Up to 60 minutes of waiting plus collection until 08:30 and setup.
+    timeout-minutes: 100
     permissions:
       contents: read
       id-token: write
