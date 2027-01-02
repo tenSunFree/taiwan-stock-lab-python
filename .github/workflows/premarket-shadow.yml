@@ -1,3 +1,4 @@
+# Collection and frozen-row audit only. Keep LINE dispatch local and manual.
 name: premarket-shadow
 on:
   workflow_dispatch:

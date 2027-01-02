@@ -65,8 +65,8 @@ outbox = Table(
     Column("observation_id", String(32), nullable=False),
     Column("message", Text, nullable=False),
 )
-TEMPLATE = "am-card-v2"
-TAG = "影子試算・廣度估算｜TWSE／TPEx／TAIFEX／FinMind"
+TEMPLATE = "am-card-v3"
+TAG = "測試版・廣度估算｜TWSE／TPEx／TAIFEX／FinMind"
 
 
 def clock():
